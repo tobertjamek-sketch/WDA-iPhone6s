@@ -1,0 +1,68 @@
+name: Build WDA for iPhone 6s
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app
+          xcodebuild -version
+
+      - name: Download official WDA source
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          npm pack appium-webdriveragent@5.8.5 --ignore-scripts
+          tar -xzf appium-webdriveragent-5.8.5.tgz
+
+      - name: Build for iOS 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd package
+
+          xcodebuild \
+            -project WebDriverAgent.xcodeproj \
+            -scheme WebDriverAgentRunner \
+            -configuration Debug \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/wda-build" \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            GCC_TREAT_WARNINGS_AS_ERRORS=NO \
+            build-for-testing \
+            2>&1 | tee "$GITHUB_WORKSPACE/out/build.log"
+
+      - name: Package unsigned runner
+        run: |
+          APP="$RUNNER_TEMP/wda-build/Build/Products/Debug-iphoneos/WebDriverAgentRunner-Runner.app"
+
+          test -d "$APP"
+          mkdir -p "$RUNNER_TEMP/package/Payload"
+
+          ditto "$APP" "$RUNNER_TEMP/package/Payload/WebDriverAgentRunner-Runner.app"
+
+          ditto -c -k --keepParent \
+            "$RUNNER_TEMP/package/Payload" \
+            "$GITHUB_WORKSPACE/out/WDA-iOS15-unsigned.ipa"
+
+      - name: Upload build results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: WDA-iPhone6s-build
+          path: out/
+          retention-days: 7
